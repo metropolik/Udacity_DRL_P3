@@ -1,52 +1,4 @@
 """PPO with no critic and no GAE on Unity Tennis. This is run H, and it solves it.
-
-    first avg100 >= 0.5 at episode 11648, ~30 min headless
-
-It is ``p2_continuous-control/experiments/reacher_ppo_nocritic.py`` pointed at
-Tennis. The surrogate, the ratio, the clamp, the min, the tanh Gaussian head,
-the 0.01-gain output init, the He init, Adam and the entropy bonus are all p2's,
-unchanged. Exactly one thing about the algorithm is different:
-
-    p2 collected ONE episode per PPO update. This collects 16.
-
-Why that is the whole fix
-========================
-p2's only baseline was "normalize the discounted return per timestep across the
-parallel agents". Reacher gave that 20 arms per timestep. Tennis has 2 agents,
-and normalizing 2 numbers to zero mean and unit variance always yields exactly
-[+1, -1]: the sign survives, the magnitude is gone, and Adam then takes a
-full-size step whether one racket beat the other by 0.001 or by 2.0. The policy
-random-walks until tanh saturates and the mean head has no gradient left. With
-one rollout per round the literal p2 algorithm ends at avg100 0.000 on Tennis -
-worse than random.
-
-16 episodes per round puts 32 trajectories on the batch axis, the +-1 degeneracy
-drops from 100% of steps to under 2%, and the same algorithm solves the task.
-
-The baseline arithmetic is untouched
-====================================
-``normalize_returns`` is p2's two lines verbatim. It is applied to the PADDED
-array, with no mask - a trajectory that has already finished contributes G = 0,
-which is its true continuation value. That is what makes "still rallying at step
-t" worth positive advantage, and in Tennis staying alive is the entire score.
-
-Masking the finished trajectories out of those statistics instead - which looks
-like the obviously correct thing to do - makes the mean advantage over the live
-set 0 at every timestep by construction, so it can never say "being here at all
-is good". That variant does not solve the task. See REPORT.md.
-
-Note this is environment-specific: the survival bonus is right for Tennis only
-because episode length IS the return. Where episodes end on SUCCESS it would pay
-the agent to dawdle.
-
-Padding
-=======
-Tennis episodes have different lengths and Reacher's never did, so a round is
-padded to the longest episode and carries a mask. Padded steps have reward 0,
-which keeps the backward return recursion correct through the pad, and the mask
-keeps them out of the surrogate, the entropy term and the ratio - but NOT out of
-the baseline, per above.
-
 Scoring
 =======
 Project 3 scores an episode as the MAX over the two agents of the undiscounted
@@ -276,15 +228,10 @@ def discounted_returns(rewards, discount):
 
 
 def normalize_returns(G):
-    """The stand-in for the critic: p2's two lines, verbatim.
+    """The stand-in for the critic: p2's two lines
 
         G -= G.mean(axis=1, keepdims=True)
         G /= G.std(axis=1, keepdims=True) + 1e-10
-
-    Per timestep, across the batch axis. No mask: the padded slots of a finished
-    trajectory hold G = 0, which is its true continuation value, so a trajectory
-    still alive at t is graded against everything that already died. See the
-    module docstring.
     """
     G = G - G.mean(axis=1, keepdims=True)
     G = G / (G.std(axis=1, keepdims=True) + 1e-10)
