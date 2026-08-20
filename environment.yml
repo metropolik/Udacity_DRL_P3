@@ -1,0 +1,24 @@
+name: p3-collab-compet
+
+# The old tensorflow-1.7 / python-3.6 stack is not needed, unityagents only wants
+# grpc, protobuf, numpy and PIL. Two pins matter:
+#   protobuf==3.20.3  -- the *_pb2.py files are too old for protobuf 4
+#   numpy<2           -- unityagents/environment.py uses np.float_
+#
+# unityagents needs to be installed with --no-deps so it does not download tensorflow
+
+channels:
+  - conda-forge
+
+dependencies:
+  - python=3.10
+  - pip
+  - pip:
+      # direct dependencies of tennis_ppo_nocritic.py / watch_tennis.py
+      - matplotlib
+      - numpy<2
+      - torch
+      # indirect: runtime dependencies of the vendored unityagents package
+      - grpcio
+      - pillow
+      - protobuf==3.20.3
